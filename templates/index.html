@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Math Sprint — Prompt-Driven Math Practice</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script>
+    window.MathJax = {
+      tex: { inlineMath: [['$', '$'], ['\(', '\)']] },
+      svg: { fontCache: 'global' }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <h1>Math Sprint</h1>
+        <p class="subtitle">Type any topic or sample pattern—generate custom sprints with optional timer settings.</p>
+      </div>
+      <div id="timerBadge" class="timer-badge hidden">
+        <span id="timerLabel">Timer:</span>
+        <strong id="timerDisplay">15:00</strong>
+      </div>
+    </header>
+
+    <section id="setupCard" class="card">
+      <form id="setupForm">
+        <label for="promptInput" class="field-label">What topic or pattern do you want to practice?</label>
+        <textarea id="promptInput" rows="3" placeholder="Example: patterns — alternating sequences, repeating cycles, and growth rules">patterns</textarea>
+
+        <div class="controls-grid">
+          <div>
+            <label for="countSelect" class="field-label">Number of Questions</label>
+            <select id="countSelect">
+              <option value="5" selected>5 Questions</option>
+              <option value="8">8 Questions</option>
+              <option value="10">10 Questions</option>
+            </select>
+          </div>
+
+          <div>
+            <label for="difficultySelect" class="field-label">Difficulty</label>
+            <select id="difficultySelect">
+              <option value="Foundation">Foundation</option>
+              <option value="Competition" selected>Competition</option>
+              <option value="Olympiad">Olympiad</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="field-label">Timer Mode</label>
+            <div class="row-gap">
+              <label class="checkbox-label">
+                <input type="checkbox" id="timedToggle" checked />
+                <span>Enable Countdown Timer</span>
+              </label>
+              <input type="number" id="minutesInput" min="1" max="120" value="15" aria-label="Minutes" />
+              <span class="unit">min</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="actions-row">
+          <button type="submit" id="startBtn" class="btn-primary">Generate &amp; Start Sprint</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="quizCard" class="card hidden">
+      <div class="quiz-meta">
+        <span id="topicPill" class="pill">Patterns &amp; Rules</span>
+        <span id="progressText" class="muted">Question 1 of 5</span>
+      </div>
+
+      <div id="questionPrompt" class="question-prompt"></div>
+      <div id="optionsList" class="options-list"></div>
+
+      <div id="hintBox" class="hint-box hidden"></div>
+
+      <div class="nav-row">
+        <button type="button" id="hintBtn" class="btn-secondary">Show Hint</button>
+        <div class="spacer"></div>
+        <button type="button" id="prevBtn" class="btn-secondary">Previous</button>
+        <button type="button" id="nextBtn" class="btn-secondary">Next</button>
+        <button type="button" id="submitBtn" class="btn-primary">Submit Sprint</button>
+      </div>
+    </section>
+
+    <section id="resultsCard" class="card hidden">
+      <h2>Sprint Results</h2>
+      <p id="scoreSummary" class="score-summary"></p>
+      <div id="reviewList" class="review-list"></div>
+      <div class="actions-row">
+        <button type="button" id="newSprintBtn" class="btn-primary">Start Another Sprint</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
