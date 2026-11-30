@@ -1,278 +1,391 @@
-import math
+import json
+import os
 import random
+import urllib.error
+import urllib.request
 from flask import Flask, jsonify, render_template, request
 
 app = Flask(__name__)
 
-
-def build_patterns_questions(count: int, difficulty: str = "Competition"):
-    """Generate true pattern & sequence recognition questions (never defaulting to unrelated sets)."""
-    pool = []
-
-    # 1. Geometric pattern with ratio
-    r_geo = 3 if difficulty != "Foundation" else 2
-    a1_geo = 2 if difficulty != "Foundation" else 3
-    seq_geo = [a1_geo * (r_geo ** i) for i in range(4)]
-    ans_geo = a1_geo * (r_geo ** 4)
-    pool.append({
-        "id": "pat-geo-1",
-        "topic": "Patterns — Geometric Ratio",
-        "difficulty": difficulty,
-        "prompt": f"Find the next term in the pattern: {', '.join(map(str, seq_geo))}, ...",
-        "options": [
-            str(ans_geo),
-            str(seq_geo[-1] + (seq_geo[-1] - seq_geo[-2])),
-            str(ans_geo * r_geo),
-            str(seq_geo[-1] + r_geo),
-        ],
-        "answer": str(ans_geo),
-        "hint": "Check what each term is multiplied by to reach the next term.",
-        "steps": [
-            f"Divide consecutive terms: ${seq_geo[1]} \div {seq_geo[0]} = {r_geo}$, ${seq_geo[2]} \div {seq_geo[1]} = {r_geo}$.",
-            f"Each term multiplies by ${r_geo}$.",
-            f"Multiply the last term ${seq_geo[-1]}$ by ${r_geo}$ to get ${ans_geo}$."
-        ]
-    })
-
-    # 2. Alternating / two-interleaved pattern
-    start_a, step_a = 4, 5
-    start_b, step_b = 100, -7
-    alt_seq = []
-    for k in range(3):
-        alt_seq.append(start_a + k * step_a)
-        alt_seq.append(start_b + k * step_b)
-    # Next is 4th term of stream A:
-    ans_alt = start_a + 3 * step_a
-    pool.append({
-        "id": "pat-alt-2",
-        "topic": "Patterns — Alternating Streams",
-        "difficulty": difficulty,
-        "prompt": f"What number comes next in the alternating pattern: {', '.join(map(str, alt_seq))}, ...",
-        "options": [
-            str(ans_alt),
-            str(alt_seq[-1] + step_b),
-            str(alt_seq[-1] + step_a),
-            str(alt_seq[-1] - step_a),
-        ],
-        "answer": str(ans_alt),
-        "hint": "Look at every other number separately (1st, 3rd, 5th vs. 2nd, 4th, 6th).",
-        "steps": [
-            f"Odd-positioned terms (${alt_seq[0]}, {alt_seq[2]}, {alt_seq[4]}$) increase by $+{step_a}$ each step.",
-            f"Even-positioned terms (${alt_seq[1]}, {alt_seq[3]}, {alt_seq[5]}$) decrease by ${abs(step_b)}$ each step.",
-            f"The next term is the 4th odd-stream term: ${alt_seq[4]} + {step_a} = {ans_alt}$."
-        ]
-    })
-
-    # 3. Fibonacci-style / additive recurrence pattern
-    f1, f2 = 2, 5
-    fib = [f1, f2]
-    for _ in range(4):
-        fib.append(fib[-1] + fib[-2])
-    # Show first 5 terms, ask for 6th term
-    shown_fib = fib[:5]
-    ans_fib = fib[5]
-    pool.append({
-        "id": "pat-fib-3",
-        "topic": "Patterns — Additive Rule",
-        "difficulty": difficulty,
-        "prompt": f"Identify the rule and find the next term: {', '.join(map(str, shown_fib))}, ...",
-        "options": [
-            str(ans_fib),
-            str(shown_fib[-1] + (shown_fib[-1] - shown_fib[-2])),
-            str(shown_fib[-1] * 2),
-            str(shown_fib[-1] + shown_fib[-3]),
-        ],
-        "answer": str(ans_fib),
-        "hint": "Test if adding the two previous terms gives the next number.",
-        "steps": [
-            f"Check additions: ${shown_fib[0]} + {shown_fib[1]} = {shown_fib[2]}$, ${shown_fib[1]} + {shown_fib[2]} = {shown_fib[3]}$, ${shown_fib[2]} + {shown_fib[3]} = {shown_fib[4]}$.",
-            f"Each term is the sum of the two preceding terms.",
-            f"Next term: ${shown_fib[3]} + {shown_fib[4]} = {ans_fib}$."
-        ]
-    })
-
-    # 4. Repeating cycle pattern (period 4)
-    cycle = ["R", "B", "G", "Y"]
-    pos = 27 if difficulty == "Foundation" else 63
-    ans_cyc = cycle[(pos - 1) % len(cycle)]
-    name_map = {"R": "Red", "B": "Blue", "G": "Green", "Y": "Yellow"}
-    pool.append({
-        "id": "pat-cyc-4",
-        "topic": "Patterns — Repeating Cycle",
-        "difficulty": difficulty,
-        "prompt": f"A bead pattern repeats in a cycle of 4 colors: Red, Blue, Green, Yellow, Red, Blue, Green, Yellow, ... What color is the {pos}th bead?",
-        "options": ["Green", "Red", "Blue", "Yellow"],
-        "answer": name_map[ans_cyc],
-        "hint": f"Divide {pos} by 4 and look at the remainder.",
-        "steps": [
-            f"The cycle repeats every $4$ beads: $1=\text{{Red}}, 2=\text{{Blue}}, 3=\text{{Green}}, 4=\text{{Yellow}}$.",
-            f"Divide ${pos}$ by $4$: ${pos} = 4 \times {pos // 4} + {pos % 4}$ (remainder ${pos % 4}$).",
-            f"Remainder ${pos % 4}$ corresponds to {name_map[ans_cyc]}."
-        ]
-    })
-
-    # 5. Square / quadratic difference pattern
-    quad = [(n * n) + 1 for n in range(1, 5)]  # 2, 5, 10, 17
-    ans_quad = (5 * 5) + 1  # 26
-    pool.append({
-        "id": "pat-quad-5",
-        "topic": "Patterns — Second Differences",
-        "difficulty": difficulty,
-        "prompt": f"Find the next number in the pattern: {', '.join(map(str, quad))}, ...",
-        "options": [
-            str(ans_quad),
-            str(quad[-1] + 7),
-            str(quad[-1] + 10),
-            str(25),
-        ],
-        "answer": str(ans_quad),
-        "hint": "Find the differences between consecutive terms first, then look at how those differences change.",
-        "steps": [
-            f"First differences: ${quad[1]-quad[0]} = 3$, ${quad[2]-quad[1]} = 5$, ${quad[3]-quad[2]} = 7$.",
-            f"The differences increase by $+2$ each time, so the next difference is $7 + 2 = 9$.",
-            f"Add $9$ to ${quad[-1]}$: ${quad[-1]} + 9 = {ans_quad}$."
-        ]
-    })
-
-    # 6. Multiplicative + constant rule (ax + b)
-    x_val = 2
-    mult_rule = []
-    cur = x_val
-    for _ in range(4):
-        mult_rule.append(cur)
-        cur = cur * 2 + 1  # 2, 5, 11, 23
-    ans_mult = mult_rule[-1] * 2 + 1  # 47
-    pool.append({
-        "id": "pat-rule-6",
-        "topic": "Patterns — Function Rule",
-        "difficulty": difficulty,
-        "prompt": f"Each term in {', '.join(map(str, mult_rule))}, ... follows the same 'multiply and add' rule. What is the next term?",
-        "options": [
-            str(ans_mult),
-            str(mult_rule[-1] * 2),
-            str(mult_rule[-1] + 12),
-            str(45),
-        ],
-        "answer": str(ans_mult),
-        "hint": "Try multiplying a term by 2 and adding a small number to get the next term.",
-        "steps": [
-            f"Test $\times 2 + 1$: $2(2)+1 = 5$, $2(5)+1 = 11$, $2(11)+1 = 23$.",
-            f"The rule is $\text{{next}} = 2 \times \text{{current}} + 1$.",
-            f"Next term: $2 \times {mult_rule[-1]} + 1 = {ans_mult}$."
-        ]
-    })
-
-    questions = []
-    for idx in range(count):
-        base = dict(pool[idx % len(pool)])
-        if idx >= len(pool):
-            # Vary numbers cleanly on extra items so there are zero duplicates
-            shift = (idx // len(pool)) * 2
-            base["id"] = f"{base['id']}-v{idx+1}"
-            if "geometric" in base["topic"].lower():
-                new_a1 = a1_geo + shift
-                s = [new_a1 * (r_geo ** k) for k in range(4)]
-                ans = new_a1 * (r_geo ** 4)
-                base["prompt"] = f"Find the next term in the pattern: {', '.join(map(str, s))}, ..."
-                base["options"] = [str(ans), str(ans + r_geo), str(ans * r_geo), str(s[-1] + (s[-1] - s[-2]))]
-                base["answer"] = str(ans)
-        opts = list(base["options"])
-        random.shuffle(opts)
-        base["number"] = idx + 1
-        base["options"] = opts
-        questions.append(base)
-    return questions
+GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash")
 
 
-def build_competition_questions(count: int, difficulty: str = "Competition"):
-    """Competition mix covering sequence, bracelet, base, profit, and clock logic."""
-    items = [
-        {
-            "id": "comp-seq",
-            "topic": "Arithmetic Sequences",
+def _extract_json_array(raw_text: str):
+    """Parse a JSON array of question dicts even if wrapped in markdown fences."""
+    text = (raw_text or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+
+    parsed = json.loads(text)
+    if isinstance(parsed, dict) and isinstance(parsed.get("questions"), list):
+        return parsed["questions"]
+    if isinstance(parsed, list):
+        return parsed
+    raise ValueError("Expected JSON list or object with 'questions'")
+
+
+def _normalize_ai_questions(raw_list, count: int, difficulty: str, fallback_topic: str):
+    """Validate and normalize AI-generated questions while preserving variety."""
+    normalized = []
+    for idx, item in enumerate(raw_list):
+        if len(normalized) >= count:
+            break
+        if not isinstance(item, dict):
+            continue
+        prompt_q = str(item.get("prompt", "")).strip()
+        answer = str(item.get("answer", "")).strip()
+        options = item.get("options", [])
+        if not isinstance(options, list):
+            options = []
+        clean_opts = [str(o).strip() for o in options if str(o).strip()]
+        if not prompt_q or not answer:
+            continue
+        if answer not in clean_opts:
+            clean_opts.insert(0, answer)
+        # Ensure 4 distinct-looking options if model returned fewer
+        filler_candidates = ["None of the above", "Cannot be determined", "0", "1"]
+        for fc in filler_candidates:
+            if len(clean_opts) >= 4:
+                break
+            if fc not in clean_opts:
+                clean_opts.append(fc)
+        clean_opts = clean_opts[:4]
+        random.shuffle(clean_opts)
+
+        steps = item.get("steps", [])
+        if not isinstance(steps, list) or not steps:
+            steps = [f"Evaluate the prompt carefully to find {answer}."]
+        else:
+            steps = [str(s).strip() for s in steps if str(s).strip()]
+
+        normalized.append({
+            "id": f"ai-q-{idx + 1}-{random.randint(1000, 9999)}",
+            "topic": str(item.get("topic") or fallback_topic).strip(),
             "difficulty": difficulty,
-            "prompt": "How many terms are in the arithmetic sequence $29, 46, 63, \dots, 1355$?",
-            "options": ["$79$", "$78$", "$80$", "$77$"],
-            "answer": "$79$",
-            "hint": "Use $n = \frac{a_n - a_1}{d} + 1$.",
-            "steps": [
-                "First term $a_1 = 29$, common difference $d = 46 - 29 = 17$, last term $a_n = 1355$.",
-                "$n = \frac{1355 - 29}{17} + 1 = \frac{1326}{17} + 1 = 78 + 1 = 79$."
-            ]
-        },
-        {
-            "id": "comp-bracelet",
-            "topic": "Circular Permutations",
-            "difficulty": difficulty,
-            "prompt": "Five beads of different colors are strung on a wire and joined to make a bracelet that can be flipped over. How many distinct bracelets can be formed?",
-            "options": ["$12$", "$24$", "$120$", "$6$"],
-            "answer": "$12$",
-            "hint": "Circular arrangements of $k$ distinct items divide by $k$, and flipping divides by another $2$.",
-            "steps": [
-                "Circular arrangements of $5$ distinct beads: $\frac{5!}{5} = 4! = 24$.",
-                "Since the bracelet can be flipped over in 3D, divide by $2$: $\frac{24}{2} = 12$."
-            ]
-        },
-        {
-            "id": "comp-base",
-            "topic": "Base Conversion",
-            "difficulty": difficulty,
-            "prompt": "What is the binary number $11011001_2$ written in base-$3$ (ternary) notation?",
-            "options": ["$22001_3$", "$217_3$", "$20210_3$", "$21122_3$"],
-            "answer": "$22001_3$",
-            "hint": "Convert $11011001_2$ to base $10$ first, then divide repeatedly by $3$.",
-            "steps": [
-                "$11011001_2 = 128 + 64 + 0 + 16 + 8 + 0 + 0 + 1 = 217_{10}$.",
-                "Divide $217$ by powers of $3$: $217 = 2(81) + 2(27) + 0(9) + 0(3) + 1(1) = 22001_3$."
-            ]
-        },
-        {
-            "id": "comp-profit",
-            "topic": "Profit & Unit Pricing",
-            "difficulty": difficulty,
-            "prompt": "A vendor buys markers at $\$6.00$ per dozen and sells them at $\$0.90$ each. What is the profit, in dollars, on selling $4$ dozen markers?",
-            "options": ["$\$19.20$", "$\$43.20$", "$\$24.00$", "$\$18.00$"],
-            "answer": "$\$19.20$",
-            "hint": "Profit equals total revenue minus total cost for $4 \times 12 = 48$ markers.",
-            "steps": [
-                "Total cost for $4$ dozen: $4 \times \$6.00 = \$24.00$.",
-                "Total revenue for $48$ markers at $\$0.90$ each: $48 \times \$0.90 = \$43.20$.",
-                "Profit: $\$43.20 - \$24.00 = \$19.20$."
-            ]
-        },
-        {
-            "id": "comp-clock",
-            "topic": "Clock Drift",
-            "difficulty": difficulty,
-            "prompt": "A 12-hour analog clock is set to the exact correct time at $8:00\text{ AM}$ on April 15. If the clock loses $15$ minutes every $24$ hours, on what date will it next show the exact correct time?",
-            "options": ["June 2", "June 1", "May 31", "June 3"],
-            "answer": "June 2",
-            "hint": "A 12-hour clock shows the exact right time again after drifting by $720$ minutes.",
-            "steps": [
-                "Total drift needed: $12 \times 60 = 720$ minutes.",
-                "Days required: $\frac{720}{15} = 48$ days.",
-                "April has $30$ days ($15$ days left after April 15), May has $31$ days ($15 + 31 = 46$ days), plus $2$ days into June = June 2."
-            ]
+            "prompt": prompt_q,
+            "options": clean_opts,
+            "answer": answer,
+            "hint": str(item.get("hint") or "Break the problem down into smaller steps.").strip(),
+            "steps": steps,
+            "source": "ai"
+        })
+    return normalized
+
+
+def try_generate_with_gemini(user_prompt: str, count: int, difficulty: str):
+    """Call Gemini REST API when GEMINI_API_KEY is configured in environment."""
+    api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+    if not api_key:
+        return None, None
+
+    seed = random.randint(100000, 999999)
+    schema = {
+        "type": "ARRAY",
+        "items": {
+            "type": "OBJECT",
+            "properties": {
+                "topic": {"type": "STRING"},
+                "prompt": {"type": "STRING"},
+                "options": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"}
+                },
+                "answer": {"type": "STRING"},
+                "hint": {"type": "STRING"},
+                "steps": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"}
+                }
+            },
+            "required": ["topic", "prompt", "options", "answer", "hint", "steps"]
         }
-    ]
-    out = []
-    for idx in range(count):
-        q = dict(items[idx % len(items)])
-        opts = list(q["options"])
-        random.shuffle(opts)
-        q["number"] = idx + 1
-        q["options"] = opts
-        out.append(q)
-    return out
+    }
+
+    system_instruction = (
+        "You are a math competition question generator. "
+        "Generate completely fresh, randomized multiple-choice math questions tailored strictly to the user's prompt. "
+        "Never repeat earlier numbers or templates when a new prompt or new generation request arrives. "
+        "Use LaTeX math notation wrapped in single dollar signs like $x^2$ when helpful. "
+        "Each question must have exactly 4 options, and 'answer' must match one option verbatim."
+    )
+
+    user_message = (
+        f"User prompt / topic / examples: {user_prompt}\n"
+        f"Difficulty: {difficulty}\n"
+        f"Number of distinct questions needed: {count}\n"
+        f"Randomization seed: {seed}\n"
+        "Create unique, varied math questions matching this exact prompt."
+    )
+
+    payload = {
+        "system_instruction": {"parts": [{"text": system_instruction}]},
+        "contents": [{"role": "user", "parts": [{"text": user_message}]}],
+        "generationConfig": {
+            "temperature": 1.15,
+            "responseMimeType": "application/json",
+            "responseSchema": schema
+        }
+    }
+
+    encoded = json.dumps(payload).encode("utf-8")
+    for model in GEMINI_MODELS:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model}:generateContent?key={api_key}"
+        )
+        req = urllib.request.Request(
+            url,
+            data=encoded,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=18) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            candidates = body.get("candidates") or []
+            if not candidates:
+                continue
+            parts = ((candidates[0].get("content") or {}).get("parts")) or []
+            text_out = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+            raw_questions = _extract_json_array(text_out)
+            normalized = _normalize_ai_questions(
+                raw_questions, count=count, difficulty=difficulty, fallback_topic=user_prompt
+            )
+            if len(normalized) == count:
+                return normalized, f"AI: {user_prompt.strip()[:48]}"
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError, KeyError):
+            continue
+
+    return None, None
 
 
-def generate_questions_from_prompt(prompt_text: str, count: int, difficulty: str):
-    """Route strictly by the user's prompt topic first so custom prompts like 'patterns' never get hijacked."""
-    normalized = (prompt_text or "").strip().lower()
-    pattern_keywords = ("pattern", "patterns", "repeating", "sequence rule", "next term", "fibonacci", "geometric")
-    if any(kw in normalized for kw in pattern_keywords):
-        return build_patterns_questions(count, difficulty), "Patterns & Rules"
-    return build_competition_questions(count, difficulty), "Competition Sprint Mix"
+def _random_distractors(correct_val: int, count: int = 3):
+    """Create distinct numeric distractors around a target integer."""
+    offsets = [-12, -7, -5, -3, -2, 2, 3, 5, 7, 12, 18]
+    random.shuffle(offsets)
+    distractors = []
+    for off in offsets:
+        cand = correct_val + off
+        if cand != correct_val and cand >= 0 and str(cand) not in distractors:
+            distractors.append(str(cand))
+        if len(distractors) == count:
+            break
+    fallback = correct_val + 25
+    while len(distractors) < count:
+        if str(fallback) not in distractors and fallback != correct_val:
+            distractors.append(str(fallback))
+        fallback += 6
+    return distractors
+
+
+def generate_dynamic_topic_questions(user_prompt: str, count: int, difficulty: str):
+    """Generate varied, randomized questions dynamically from whatever prompt the user enters."""
+    cleaned = (user_prompt or "").strip()
+    lower = cleaned.lower()
+    span = 1 if difficulty == "Foundation" else (2 if difficulty == "Competition" else 3)
+
+    # 1. Patterns & Sequences
+    if any(k in lower for k in ("pattern", "sequence", "series", "next term", "fibonacci", "geometric")):
+        questions = []
+        for i in range(count):
+            mode = i % 4
+            if mode == 0:
+                # Randomized arithmetic pattern
+                d = random.randint(3 * span, 9 * span + 4)
+                a1 = random.randint(4, 35)
+                seq = [a1 + k * d for k in range(4)]
+                ans = a1 + 4 * d
+                opts = [str(ans)] + _random_distractors(ans)
+                random.shuffle(opts)
+                questions.append({
+                    "id": f"pat-arith-{i}-{random.randint(100,999)}",
+                    "topic": "Patterns — Constant Difference",
+                    "difficulty": difficulty,
+                    "prompt": f"Find the next term in the pattern: ${', '.join(map(str, seq))}, \dots$",
+                    "options": opts,
+                    "answer": str(ans),
+                    "hint": "Subtract consecutive terms to see if a constant value is added each step.",
+                    "steps": [
+                        f"Common difference: ${seq[1]} - {seq[0]} = {d}$.",
+                        f"Add ${d}$ to the last term: ${seq[-1]} + {d} = {ans}$."
+                    ],
+                    "source": "dynamic-prompt"
+                })
+            elif mode == 1:
+                # Randomized geometric pattern
+                r = random.randint(2, 4)
+                a1 = random.randint(1, 5 * span)
+                seq = [a1 * (r ** k) for k in range(4)]
+                ans = a1 * (r ** 4)
+                opts = [str(ans)] + _random_distractors(ans)
+                random.shuffle(opts)
+                questions.append({
+                    "id": f"pat-geo-{i}-{random.randint(100,999)}",
+                    "topic": "Patterns — Geometric Growth",
+                    "difficulty": difficulty,
+                    "prompt": f"What number comes next in the pattern: ${', '.join(map(str, seq))}, \dots$?",
+                    "options": opts,
+                    "answer": str(ans),
+                    "hint": "Check if each term is multiplied by a fixed ratio.",
+                    "steps": [
+                        f"Ratio between terms: ${seq[1]} \div {seq[0]} = {r}$.",
+                        f"Multiply the final term by ${r}$: ${seq[-1]} \times {r} = {ans}$."
+                    ],
+                    "source": "dynamic-prompt"
+                })
+            elif mode == 2:
+                # Randomized alternating two-stream pattern
+                s1, step1 = random.randint(2, 15), random.randint(3, 8)
+                s2, step2 = random.randint(60, 120), random.randint(3, 9)
+                seq = []
+                for k in range(3):
+                    seq.append(s1 + k * step1)
+                    seq.append(s2 - k * step2)
+                ans = s1 + 3 * step1
+                opts = [str(ans)] + _random_distractors(ans)
+                random.shuffle(opts)
+                questions.append({
+                    "id": f"pat-alt-{i}-{random.randint(100,999)}",
+                    "topic": "Patterns — Alternating Streams",
+                    "difficulty": difficulty,
+                    "prompt": f"Find the next term in the alternating pattern: ${', '.join(map(str, seq))}, \dots$",
+                    "options": opts,
+                    "answer": str(ans),
+                    "hint": "Separate the 1st, 3rd, and 5th numbers from the 2nd, 4th, and 6th numbers.",
+                    "steps": [
+                        f"Odd-position terms (${seq[0]}, {seq[2]}, {seq[4]}$) increase by $+{step1}$.",
+                        f"Even-position terms (${seq[1]}, {seq[3]}, {seq[5]}$) decrease by ${step2}$.",
+                        f"Next term continues the odd stream: ${seq[4]} + {step1} = {ans}$."
+                    ],
+                    "source": "dynamic-prompt"
+                })
+            else:
+                # Randomized Fibonacci-style recurrence
+                f1 = random.randint(1, 6)
+                f2 = random.randint(2, 8 * span)
+                seq = [f1, f2]
+                for _ in range(3):
+                    seq.append(seq[-1] + seq[-2])
+                ans = seq[-1] + seq[-2]
+                opts = [str(ans)] + _random_distractors(ans)
+                random.shuffle(opts)
+                questions.append({
+                    "id": f"pat-fib-{i}-{random.randint(100,999)}",
+                    "topic": "Patterns — Sum of Previous Two",
+                    "difficulty": difficulty,
+                    "prompt": f"Determine the next term in the pattern: ${', '.join(map(str, seq))}, \dots$",
+                    "options": opts,
+                    "answer": str(ans),
+                    "hint": "Try adding two adjacent terms to see if they produce the following term.",
+                    "steps": [
+                        f"Each term equals the sum of the two terms before it (e.g., ${seq[-3]} + {seq[-2]} = {seq[-1]}$).",
+                        f"Next term: ${seq[-2]} + {seq[-1]} = {ans}$."
+                    ],
+                    "source": "dynamic-prompt"
+                })
+        return questions, f"Patterns ({cleaned[:36]})"
+
+    # 2. Fractions, Decimals & Percentages
+    if any(k in lower for k in ("fraction", "percent", "percentage", "decimal", "ratio", "proportion")):
+        questions = []
+        for i in range(count):
+            pct = random.choice([15, 20, 25, 30, 40, 60, 75]) * (1 if difficulty == "Foundation" else random.choice([1, 2]))
+            if pct > 95:
+                pct = 35
+            base = random.randint(40, 240 * span)
+            # Make sure clean integer answer when possible
+            step_unit = 100 // math.gcd(pct, 100)
+            base = ((base + step_unit - 1) // step_unit) * step_unit
+            ans = (pct * base) // 100
+            opts = [str(ans)] + _random_distractors(ans)
+            random.shuffle(opts)
+            questions.append({
+                "id": f"pct-{i}-{random.randint(100,999)}",
+                "topic": f"Prompt Focus: {cleaned[:32]}",
+                "difficulty": difficulty,
+                "prompt": f"What is ${pct}\%$ of ${base}$?",
+                "options": opts,
+                "answer": str(ans),
+                "hint": f"Convert ${pct}\%$ to a fraction $\frac{{{pct}}}{{100}}$ and multiply by ${base}$.",
+                "steps": [
+                    f"$\frac{{{pct}}}{{100}} \times {base} = {ans}$."
+                ],
+                "source": "dynamic-prompt"
+            })
+        return questions, f"Prompt Topic: {cleaned[:36]}"
+
+    # 3. General prompt-driven math generator (customizes topic label & fresh values every single time)
+    questions = []
+    for i in range(count):
+        kind = i % 3
+        if kind == 0:
+            a = random.randint(2, 6 * span)
+            x_sol = random.randint(4, 18 * span)
+            b = random.randint(5, 30 * span)
+            total = a * x_sol + b
+            opts = [str(x_sol)] + _random_distractors(x_sol)
+            random.shuffle(opts)
+            questions.append({
+                "id": f"dyn-eq-{i}-{random.randint(100,999)}",
+                "topic": f"Prompt: {cleaned[:32]}",
+                "difficulty": difficulty,
+                "prompt": f"In a problem set on **{cleaned}**, if ${a}n + {b} = {total}$, what is the value of $n$?",
+                "options": opts,
+                "answer": str(x_sol),
+                "hint": f"Subtract ${b}$ from ${total}$ first, then divide by ${a}$.",
+                "steps": [
+                    f"${a}n = {total} - {b} = {total - b}$.",
+                    f"$n = \frac{{{total - b}}}{{{a}}} = {x_sol}$."
+                ],
+                "source": "dynamic-prompt"
+            })
+        elif kind == 1:
+            start_val = random.randint(10, 80 * span)
+            inc = random.randint(4, 19 * span)
+            steps_n = random.randint(6, 15 * span)
+            ans = start_val + inc * steps_n
+            opts = [str(ans)] + _random_distractors(ans)
+            random.shuffle(opts)
+            questions.append({
+                "id": f"dyn-lin-{i}-{random.randint(100,999)}",
+                "topic": f"Prompt: {cleaned[:32]}",
+                "difficulty": difficulty,
+                "prompt": f"For a **{cleaned}** drill starting at ${start_val}$ and increasing by ${inc}$ per step, what is the value after ${steps_n}$ steps?",
+                "options": opts,
+                "answer": str(ans),
+                "hint": f"Multiply the step size ${inc}$ by ${steps_n}$ and add the starting value ${start_val}$.",
+                "steps": [
+                    f"Total increase: ${inc} \times {steps_n} = {inc * steps_n}$.",
+                    f"Final value: ${start_val} + {inc * steps_n} = {ans}$."
+                ],
+                "source": "dynamic-prompt"
+            })
+        else:
+            m = random.randint(3, 12 * span)
+            k = random.randint(2, 9 * span)
+            rem = random.randint(1, m - 1)
+            ans = m * k + rem
+            opts = [str(ans)] + _random_distractors(ans)
+            random.shuffle(opts)
+            questions.append({
+                "id": f"dyn-div-{i}-{random.randint(100,999)}",
+                "topic": f"Prompt: {cleaned[:32]}",
+                "difficulty": difficulty,
+                "prompt": f"In a **{cleaned}** challenge, a positive integer divided by ${m}$ gives a quotient of ${k}$ and a remainder of ${rem}$. What is the integer?",
+                "options": opts,
+                "answer": str(ans),
+                "hint": "Use Dividend = Divisor × Quotient + Remainder.",
+                "steps": [
+                    f"Integer $= {m} \times {k} + {rem} = {m * k} + {rem} = {ans}$."
+                ],
+                "source": "dynamic-prompt"
+            })
+    return questions, f"Prompt: {cleaned[:36]}"
 
 
 @app.route("/")
@@ -283,7 +396,7 @@ def index():
 @app.post("/api/generate")
 def api_generate():
     data = request.get_json(force=True, silent=True) or {}
-    prompt = str(data.get("prompt", "patterns"))
+    prompt = str(data.get("prompt", "")).strip() or "mixed math patterns"
     count = int(data.get("count", 5))
     count = max(1, min(20, count))
     timed = bool(data.get("timed", True))
@@ -291,9 +404,21 @@ def api_generate():
     minutes = max(1, min(120, minutes))
     difficulty = str(data.get("difficulty", "Competition"))
 
-    questions, detected_topic = generate_questions_from_prompt(prompt, count, difficulty)
+    ai_questions, ai_topic = try_generate_with_gemini(prompt, count, difficulty)
+    if ai_questions:
+        questions = ai_questions
+        detected_topic = ai_topic
+        engine = "gemini"
+    else:
+        questions, detected_topic = generate_dynamic_topic_questions(prompt, count, difficulty)
+        engine = "dynamic-prompt"
+
+    for idx, q in enumerate(questions):
+        q["number"] = idx + 1
+
     return jsonify({
         "topic": detected_topic,
+        "engine": engine,
         "prompt": prompt,
         "timed": timed,
         "minutes": minutes,
