@@ -33,6 +33,15 @@ function stopTimer() {
   }
 }
 
+function goHome() {
+  stopTimer();
+  timerBadge.classList.add('hidden');
+  quizCard.classList.add('hidden');
+  resultsCard.classList.add('hidden');
+  setupCard.classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 function startTimer() {
   stopTimer();
   timerBadge.classList.remove('hidden', 'urgent');
@@ -53,7 +62,7 @@ function startTimer() {
 
 function renderQuestion() {
   const q = state.questions[state.currentIndex];
-  document.getElementById('topicPill').textContent = q.topic || 'Math Sprint';
+  document.getElementById('topicPill').textContent = q.topic || 'MathSprint';
   document.getElementById('progressText').textContent =
     `Question ${state.currentIndex + 1} of ${state.questions.length}`;
   document.getElementById('questionPrompt').innerHTML = q.prompt;
@@ -122,15 +131,15 @@ async function submitSprint() {
 document.getElementById('setupForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const prompt = document.getElementById('promptInput').value;
+  const grade = parseInt(document.getElementById('gradeSelect').value, 10);
   const count = parseInt(document.getElementById('countSelect').value, 10);
-  const difficulty = document.getElementById('difficultySelect').value;
   const timed = document.getElementById('timedToggle').checked;
   const minutes = parseInt(document.getElementById('minutesInput').value, 10) || 15;
 
   const res = await fetch('/api/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, count, difficulty, timed, minutes })
+    body: JSON.stringify({ prompt, grade, count, timed, minutes })
   });
   const data = await res.json();
 
@@ -154,10 +163,21 @@ document.getElementById('setupForm').addEventListener('submit', async (e) => {
   renderQuestion();
 });
 
+document.getElementById('homeBrandBtn').addEventListener('click', goHome);
+document.getElementById('newSprintBtn').addEventListener('click', goHome);
+
+document.getElementById('navAboutBtn').addEventListener('click', () => {
+  goHome();
+  const aboutEl = document.getElementById('aboutDetails');
+  if (aboutEl) {
+    aboutEl.scrollIntoView({ behavior: 'smooth' });
+  }
+});
+
 document.getElementById('hintBtn').addEventListener('click', () => {
   const q = state.questions[state.currentIndex];
   const hintBox = document.getElementById('hintBox');
-  hintBox.textContent = q.hint || 'Break the pattern down step by step.';
+  hintBox.textContent = q.hint || 'Work through the problem step by step.';
   hintBox.classList.remove('hidden');
   typesetMath();
 });
@@ -177,10 +197,3 @@ document.getElementById('nextBtn').addEventListener('click', () => {
 });
 
 document.getElementById('submitBtn').addEventListener('click', submitSprint);
-
-document.getElementById('newSprintBtn').addEventListener('click', () => {
-  stopTimer();
-  timerBadge.classList.add('hidden');
-  resultsCard.classList.add('hidden');
-  setupCard.classList.remove('hidden');
-});

@@ -1,15 +1,8 @@
-# Math Sprint (Python Flask + Vercel)
+# MathSprint (Python Flask + Vercel)
 
-A prompt-driven math sprint web app built with **Python (Flask)** ready for deployment on **Vercel**.
+Created by **Avinash Aneja**.
 
-## Local Run
-```bash
-pip install -r requirements.txt
-python app.py
-```
-Open `http://localhost:5000`.
-
-## Deploy to Vercel
-1. Push this repository to GitHub/GitLab/Bitbucket.
-2. Import the project in Vercel (`vercel.json` configures `@vercel/python` routing to `app.py`).
-3. Deploy and share the live URL with your class or teacher.
+## Features
+- **Grade Scaling (Grades 1–12, capped at Grade 12)**: Adjusts question complexity by grade level so early grades get age-appropriate problems while upper grades get competition-level math.
+- **Sample & Prompt Generation**: Supports prompts with sample problems (such as leap-year calendar matching, digit combinations with repetition, and patterns) and generates fresh variations.
+- **Site Branding & Navigation**: Top-left **MathSprint** logo + home button, browser tab SVG favicon replacing the default globe icon, site details, and creator credit (**Avinash Aneja**).
