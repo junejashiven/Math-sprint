@@ -102,6 +102,16 @@ body {
   box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05);
 }
 
+.error-banner {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-weight: 600;
+  margin-bottom: 18px;
+}
+
 .eyebrow {
   display: inline-block;
   font-size: 0.8rem;
@@ -306,10 +316,103 @@ button {
 }
 
 .hidden {
-  display: none;
+  display: none !important;
 }
 
 .muted {
   color: #64748b;
   font-size: 0.92rem;
+}
+
+/* Printable Classroom Worksheet Styles */
+.worksheet-sheet {
+  background: #ffffff;
+  padding: 32px;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+}
+
+.ws-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 14px;
+  margin-bottom: 22px;
+  gap: 16px;
+}
+
+.ws-title {
+  font-size: 1.45rem;
+  margin: 0 0 4px;
+}
+
+.ws-sub {
+  margin: 0;
+  color: #475569;
+  font-weight: 600;
+}
+
+.ws-student-fields {
+  text-align: right;
+  font-size: 0.95rem;
+  line-height: 1.8;
+}
+
+.ws-question-item {
+  margin-bottom: 24px;
+  page-break-inside: avoid;
+}
+
+.ws-q-text {
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.ws-options-row {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  font-size: 0.95rem;
+}
+
+.ws-work-space {
+  height: 46px;
+  border-bottom: 1px dashed #94a3b8;
+}
+
+.ws-answer-key {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 2px dashed #64748b;
+  font-size: 0.9rem;
+  page-break-before: always;
+}
+
+.ws-footer {
+  margin-top: 20px;
+  font-size: 0.85rem;
+  color: #64748b;
+  text-align: center;
+}
+
+@media print {
+  body {
+    background: #ffffff;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .container {
+    margin: 0;
+    padding: 0;
+    max-width: 100%;
+  }
+  .worksheet-sheet {
+    display: block !important;
+    border: none;
+    padding: 0;
+    box-shadow: none;
+  }
 }

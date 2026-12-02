@@ -8,14 +8,14 @@
   <link rel="stylesheet" href="/static/style.css" />
   <script>
     window.MathJax = {
-      tex: { inlineMath: [['$', '$'], ['\(', '\)']] },
+      tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] },
       svg: { fontCache: 'global' }
     };
   </script>
   <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
 </head>
 <body>
-  <header class="site-header">
+  <header class="site-header no-print">
     <div class="header-inner">
       <button type="button" id="homeBrandBtn" class="brand-home-btn" aria-label="MathSprint Home">
         <svg class="brand-logo" viewBox="0 0 64 64" width="32" height="32" aria-hidden="true">
@@ -37,18 +37,20 @@
   </header>
 
   <main class="container">
-    <section id="setupCard" class="card">
+    <section id="setupCard" class="card no-print">
       <div class="hero-block">
-        <span class="eyebrow">Grades 1 – 12 · Prompt-Driven Practice</span>
+        <span class="eyebrow">Grades 1 – 12 · Interactive Sprints &amp; Printable Class Worksheets</span>
         <h1>Build a Custom Math Sprint</h1>
         <p class="lead">
-          Paste example questions, type a topic, or describe the kind of math you want. Difficulty scales step by step from <strong>Grade 1</strong> up to <strong>Grade 12</strong>, and you can choose timed or untimed mode.
+          Paste example questions, type a topic, or describe the kind of math you want. Difficulty scales step by step from <strong>Grade 1</strong> up to <strong>Grade 12</strong>, and you can run an interactive sprint or download/print a clean class PDF worksheet.
         </p>
       </div>
 
+      <div id="gradeWarningBanner" class="error-banner hidden" role="alert"></div>
+
       <form id="setupForm">
         <label for="promptInput" class="field-label">Prompt or Sample Questions</label>
-        <textarea id="promptInput" rows="4" placeholder="Example: Give me questions like: In a leap year, the calendar for January is identical to the calendar of which month? If digits may be repeated, how many two-digit odd natural numbers can be formed using the digits 0, 3, 5, 6, and 8?"></textarea>
+        <textarea id="promptInput" rows="4" placeholder="Example: Grade 7 pre algebra equations, or Grade 1 addition"></textarea>
 
         <div class="controls-grid">
           <div>
@@ -60,8 +62,8 @@
               <option value="4">Grade 4</option>
               <option value="5">Grade 5</option>
               <option value="6">Grade 6</option>
-              <option value="7">Grade 7</option>
-              <option value="8" selected>Grade 8</option>
+              <option value="7" selected>Grade 7</option>
+              <option value="8">Grade 8</option>
               <option value="9">Grade 9</option>
               <option value="10">Grade 10</option>
               <option value="11">Grade 11</option>
@@ -93,18 +95,19 @@
 
         <div class="actions-row">
           <button type="submit" id="startBtn" class="btn-primary">Generate Sprint</button>
+          <button type="button" id="downloadWorksheetSetupBtn" class="btn-secondary">Download / Print Class Worksheet (PDF)</button>
         </div>
       </form>
 
       <div id="aboutDetails" class="about-box">
         <h2>About MathSprint</h2>
         <p>
-          <strong>MathSprint</strong> is an interactive math practice web application created by <strong>Shiven Juneja</strong>. Students and teachers can enter custom prompts or sample problems, pick any grade level from <strong>Grade 1</strong> to <strong>Grade 12</strong> so problems match age-appropriate expectations, and practice with optional countdown timers, hints, and step-by-step solutions.
+          <strong>MathSprint</strong> is an interactive math practice and printable classroom worksheet web application created by <strong>Shiven Juneja</strong>. Students and teachers can enter custom prompts, choose any grade level from <strong>Grade 1</strong> to <strong>Grade 12</strong>, practice online with hints and step-by-step solutions, or print clean PDF worksheets for class.
         </p>
       </div>
     </section>
 
-    <section id="quizCard" class="card hidden">
+    <section id="quizCard" class="card hidden no-print">
       <div class="quiz-meta">
         <span id="topicPill" class="pill">MathSprint</span>
         <span id="progressText" class="muted">Question 1 of 5</span>
@@ -116,6 +119,7 @@
 
       <div class="nav-row">
         <button type="button" id="hintBtn" class="btn-secondary">Hint</button>
+        <button type="button" id="downloadWorksheetQuizBtn" class="btn-secondary">Print / Save Worksheet PDF</button>
         <div class="spacer"></div>
         <button type="button" id="prevBtn" class="btn-secondary">Previous</button>
         <button type="button" id="nextBtn" class="btn-secondary">Next</button>
@@ -123,17 +127,35 @@
       </div>
     </section>
 
-    <section id="resultsCard" class="card hidden">
+    <section id="resultsCard" class="card hidden no-print">
       <h2>Results</h2>
       <p id="scoreSummary" class="score-summary"></p>
       <div id="reviewList" class="review-list"></div>
       <div class="actions-row">
+        <button type="button" id="downloadWorksheetResultsBtn" class="btn-secondary">Download / Print Worksheet (PDF)</button>
         <button type="button" id="newSprintBtn" class="btn-primary">Back to Home</button>
       </div>
     </section>
+
+    <!-- Dedicated Printable Classroom Worksheet View -->
+    <section id="printableWorksheet" class="worksheet-sheet hidden">
+      <div class="ws-header">
+        <div>
+          <h1 class="ws-title">MathSprint Classroom Worksheet</h1>
+          <p id="wsSubtitle" class="ws-sub">Grade 7 · Pre-Algebra</p>
+        </div>
+        <div class="ws-student-fields">
+          <div>Name: ___________________________</div>
+          <div>Date: ______________ &nbsp; Period: ______</div>
+        </div>
+      </div>
+      <div id="wsQuestionsContainer" class="ws-questions"></div>
+      <div class="ws-answer-key" id="wsAnswerKey"></div>
+      <div class="ws-footer">Generated with MathSprint · Created by Shiven Juneja</div>
+    </section>
   </main>
 
-  <footer class="site-footer">
+  <footer class="site-footer no-print">
     <div class="footer-inner">
       <span>MathSprint · Grades 1–12</span>
       <span>Created by <strong>Shiven Juneja</strong></span>
