@@ -42,15 +42,15 @@
         <span class="eyebrow">Grades 1 – 12 · Interactive Sprints &amp; Printable Class Worksheets</span>
         <h1>Build a Custom Math Sprint</h1>
         <p class="lead">
-          Paste example questions, type a topic, or describe the kind of math you want. Difficulty scales step by step from <strong>Grade 1</strong> up to <strong>Grade 12</strong>, and you can run an interactive sprint or download/print a clean class PDF worksheet.
+          Paste multiple topics (e.g. addition, subtraction, multiplication), choose any question count, and scale difficulty from <strong>Grade 1</strong> to <strong>Grade 12</strong>. Practice online or download/print a clean class PDF worksheet.
         </p>
       </div>
 
       <div id="gradeWarningBanner" class="error-banner hidden" role="alert"></div>
 
       <form id="setupForm">
-        <label for="promptInput" class="field-label">Prompt or Sample Questions</label>
-        <textarea id="promptInput" rows="4" placeholder="Example: Grade 7 pre algebra equations, or Grade 1 addition"></textarea>
+        <label for="promptInput" class="field-label">Prompt or Multiple Topics</label>
+        <textarea id="promptInput" rows="4" placeholder="Example: addition, subtraction, and multiplication word problems"></textarea>
 
         <div class="controls-grid">
           <div>
@@ -72,12 +72,8 @@
           </div>
 
           <div>
-            <label for="countSelect" class="field-label">Questions</label>
-            <select id="countSelect">
-              <option value="5" selected>5 Questions</option>
-              <option value="8">8 Questions</option>
-              <option value="10">10 Questions</option>
-            </select>
+            <label for="countInput" class="field-label">Number of Questions</label>
+            <input type="number" id="countInput" min="1" max="50" value="5" aria-label="Number of Questions" />
           </div>
 
           <div>
@@ -102,7 +98,7 @@
       <div id="aboutDetails" class="about-box">
         <h2>About MathSprint</h2>
         <p>
-          <strong>MathSprint</strong> is an interactive math practice and printable classroom worksheet web application created by <strong>Shiven Juneja</strong>. Students and teachers can enter custom prompts, choose any grade level from <strong>Grade 1</strong> to <strong>Grade 12</strong>, practice online with hints and step-by-step solutions, or print clean PDF worksheets for class.
+          <strong>MathSprint</strong> is an interactive math practice and printable classroom worksheet web application created by <strong>Shiven Juneja</strong>. Students and teachers can enter multi-topic prompts, choose any question count, select any grade level from <strong>Grade 1</strong> to <strong>Grade 12</strong>, practice online with hints and step-by-step solutions, or print clean PDF worksheets for class.
         </p>
       </div>
     </section>
@@ -137,12 +133,11 @@
       </div>
     </section>
 
-    <!-- Dedicated Printable Classroom Worksheet View -->
     <section id="printableWorksheet" class="worksheet-sheet hidden">
       <div class="ws-header">
         <div>
           <h1 class="ws-title">MathSprint Classroom Worksheet</h1>
-          <p id="wsSubtitle" class="ws-sub">Grade 7 · Pre-Algebra</p>
+          <p id="wsSubtitle" class="ws-sub">Grade 7 · Multi-Topic</p>
         </div>
         <div class="ws-student-fields">
           <div>Name: ___________________________</div>

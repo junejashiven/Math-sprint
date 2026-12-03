@@ -23,6 +23,10 @@ ADVANCED_TOPICS_G1_G4 = (
     "logarithm",
     "quadratic",
     "polynomial",
+    "probability",
+    "combinatorics",
+    "matrix",
+    "matrices",
 )
 
 
@@ -39,12 +43,15 @@ def _check_grade_topic_compatibility(prompt_text: str, grade: int):
     if 1 <= grade <= 4:
         for kw in ADVANCED_TOPICS_G1_G4:
             if kw in lower:
-                return False, f"Cannot generate a sprint for Grade {grade} on '{prompt_text.strip()}'. Topics like calculus, algebra, trigonometry, and pre-algebra are reserved for upper grades."
+                return False, (
+                    f"Cannot generate a sprint for Grade {grade} on '{prompt_text.strip()}'. "
+                    "Topics like calculus, algebra, trigonometry, and pre-algebra are reserved for upper grades."
+                )
     return True, None
 
 
-def _random_distractors(correct_val, count=3, min_val=0):
-    offsets = [-10, -6, -4, -3, -2, -1, 1, 2, 3, 4, 6, 10, 15]
+def _random_distractors(correct_val, count=3, min_val=-1000):
+    offsets = [-15, -10, -7, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 7, 10, 15, 20]
     random.shuffle(offsets)
     distractors = []
     for off in offsets:
@@ -61,185 +68,339 @@ def _random_distractors(correct_val, count=3, min_val=0):
     return distractors
 
 
+def _extract_json_array(raw_text: str):
+    text = (raw_text or "").strip()
+    if text.startswith("```"):
+        lines = text.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
+
+    parsed = json.loads(text)
+    if isinstance(parsed, dict) and isinstance(parsed.get("questions"), list):
+        return parsed["questions"]
+    if isinstance(parsed, list):
+        return parsed
+    raise ValueError("Expected JSON list or object with 'questions'")
+
+
+def _normalize_ai_questions(raw_list, count: int, grade: int, fallback_topic: str):
+    normalized = []
+    for idx, item in enumerate(raw_list):
+        if len(normalized) >= count:
+            break
+        if not isinstance(item, dict):
+            continue
+        prompt_q = str(item.get("prompt", "")).strip()
+        answer = str(item.get("answer", "")).strip()
+        options = item.get("options", [])
+        if not isinstance(options, list):
+            options = []
+        clean_opts = [str(o).strip() for o in options if str(o).strip()]
+        if not prompt_q or not answer:
+            continue
+        if answer not in clean_opts:
+            clean_opts.insert(0, answer)
+        fillers = ["None of the above", "Cannot be determined", "0", "1"]
+        for fc in fillers:
+            if len(clean_opts) >= 4:
+                break
+            if fc not in clean_opts:
+                clean_opts.append(fc)
+        clean_opts = clean_opts[:4]
+        random.shuffle(clean_opts)
+
+        steps = item.get("steps", [])
+        if not isinstance(steps, list) or not steps:
+            steps = [f"Solve step-by-step using Grade {grade} techniques to obtain {answer}."]
+        else:
+            steps = [str(s).strip() for s in steps if str(s).strip()]
+
+        normalized.append({
+            "id": f"ai-g{grade}-{idx + 1}-{random.randint(1000, 9999)}",
+            "topic": str(item.get("topic") or fallback_topic).strip(),
+            "grade": grade,
+            "prompt": prompt_q,
+            "options": clean_opts,
+            "answer": answer,
+            "hint": str(item.get("hint") or f"Set up the equations carefully using Grade {grade} methods.").strip(),
+            "steps": steps,
+            "source": "ai"
+        })
+    return normalized
+
+
+def try_generate_with_gemini(user_prompt: str, count: int, grade: int):
+api_key = (os.environ.get("GEMINI_API_KEY") or "").strip()
+        if not api_key:
+        return None, None
+
+    seed = random.randint(100000, 999999)
+    schema = {
+        "type": "ARRAY",
+        "items": {
+            "type": "OBJECT",
+            "properties": {
+                "topic": {"type": "STRING"},
+                "prompt": {"type": "STRING"},
+                "options": {"type": "ARRAY", "items": {"type": "STRING"}},
+                "answer": {"type": "STRING"},
+                "hint": {"type": "STRING"},
+                "steps": {"type": "ARRAY", "items": {"type": "STRING"}}
+            },
+            "required": ["topic", "prompt", "options", "answer", "hint", "steps"]
+        }
+    }
+
+    system_instruction = (
+        f"You are an expert math competition and curriculum problem author writing for Grade {grade} (strictly capped at Grade 12). "
+        f"The user requested exactly {count} questions, and the prompt/topics specified are: '{user_prompt}'. "
+        "CRITICAL REQUIREMENT: If the user specified multiple topics or operations (e.g. addition, subtraction, and multiplication), "
+        "you MUST distribute the generated questions across ALL requested topics proportionately so that every mentioned topic is covered. "
+        "Never just choose one topic if multiple are requested. "
+        "Generate rich, multi-step, thought-provoking problems—NEVER trivial single-step recall when the topic allows deeper reasoning. "
+        "Use valid LaTeX wrapped in single dollar signs like $\\frac{1}{2}$ or $\\sin(30^\\circ)$. "
+        "Each item must have exactly 4 distinct options and 'answer' must match one option verbatim."
+    )
+
+    user_message = (
+        f"Grade Level: Grade {grade} (Grades 1-12 scale)\n"
+        f"User Prompt / Topics: {user_prompt}\n"
+        f"Exact Number of Questions Required: {count}\n"
+        f"Random Seed: {seed}\n"
+        "Ensure all requested topics/subtopics are covered across the generated questions."
+    )
+
+    payload = {
+        "system_instruction": {"parts": [{"text": system_instruction}]},
+        "contents": [{"role": "user", "parts": [{"text": user_message}]}],
+        "generationConfig": {
+            "temperature": 1.15,
+            "responseMimeType": "application/json",
+            "responseSchema": schema
+        }
+    }
+
+    encoded = json.dumps(payload).encode("utf-8")
+    for model in GEMINI_MODELS:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model}:generateContent?key={api_key}"
+        )
+        req = urllib.request.Request(
+            url,
+            data=encoded,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+            candidates = body.get("candidates") or []
+            if not candidates:
+                continue
+            parts = ((candidates[0].get("content") or {}).get("parts")) or []
+            text_out = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
+            raw_questions = _extract_json_array(text_out)
+            normalized = _normalize_ai_questions(
+                raw_questions, count=count, grade=grade, fallback_topic=user_prompt
+            )
+            if len(normalized) >= count:
+                return normalized[:count], f"Grade {grade} · {user_prompt.strip()[:36]}"
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError, KeyError):
+            continue
+
+    return None, None
+
+
+# --- FALLBACK GENERATORS (Multi-Topic & Grades 1-12) ---
+
 def _q_grade_1(idx: int):
-    a = random.randint(2, 9)
-    b = random.randint(1, 9)
-    ans = a + b
-    opts = [str(ans)] + _random_distractors(ans, min_val=1)
-    random.shuffle(opts)
-    return {
-        "id": f"g1-add-{idx}-{random.randint(100,999)}",
-        "topic": "Grade 1 · Simple Addition",
-        "grade": 1,
-        "prompt": f"What is ${a} + {b}$?",
-        "options": opts,
-        "answer": str(ans),
-        "hint": f"Count forward starting from ${a}$ by adding ${b}$.",
-        "steps": [f"Add ${a}$ and ${b}$ to get ${ans}$."]
-    }
-
-
-def _q_grade_2(idx: int):
-    start = random.randint(20, 50)
-    sub = random.randint(5, 15)
-    ans = start - sub
-    opts = [str(ans)] + _random_distractors(ans, min_val=1)
-    random.shuffle(opts)
-    return {
-        "id": f"g2-sub-{idx}-{random.randint(100,999)}",
-        "topic": "Grade 2 · Subtraction",
-        "grade": 2,
-        "prompt": f"What is ${start} - {sub}$?",
-        "options": opts,
-        "answer": str(ans),
-        "hint": f"Subtract ${sub}$ from ${start}$.",
-        "steps": [f"${start} - {sub} = {ans}$."]
-    }
-
-
-def _q_grade_3(idx: int):
-    r = random.randint(2, 6)
-    c = random.randint(2, 9)
-    ans = r * c
-    opts = [str(ans)] + _random_distractors(ans, min_val=1)
-    random.shuffle(opts)
-    return {
-        "id": f"g3-mul-{idx}-{random.randint(100,999)}",
-        "topic": "Grade 3 · Multiplication",
-        "grade": 3,
-        "prompt": f"What is ${r} \\times {c}$?",
-        "options": opts,
-        "answer": str(ans),
-        "hint": f"Multiply ${r}$ by ${c}$.",
-        "steps": [f"${r} \\times {c} = {ans}$."]
-    }
-
-
-def _q_grade_4_5(grade: int, idx: int):
-    pct = random.choice([10, 20, 25, 50])
-    base = random.choice([20, 40, 60, 100, 200])
-    ans = (pct * base) // 100
-    opts = [str(ans)] + _random_distractors(ans, min_val=1)
-    random.shuffle(opts)
-    return {
-        "id": f"g{grade}-pct-{idx}-{random.randint(100,999)}",
-        "topic": f"Grade {grade} · Fractions & Percentages",
-        "grade": grade,
-        "prompt": f"What is ${pct}\\%$ of ${base}$?",
-        "options": opts,
-        "answer": str(ans),
-        "hint": f"$\\frac{{{pct}}}{{100}} \\times {base}$.",
-        "steps": [f"$\\frac{{{pct}}}{{100}} \\times {base} = {ans}$."]
-    }
-
-
-def _q_pre_algebra(grade: int, idx: int):
-    """Grade 6-8 Pre-Algebra equations, integers, and proportions (with raw LaTeX backslashes preserved)."""
-    rot = idx % 3
-    if rot == 0:
-        a = random.randint(2, 6)
-        x = random.randint(3, 15)
-        b = random.randint(4, 20)
-        c = a * x + b
-        opts = [str(x)] + _random_distractors(x, min_val=1)
-        random.shuffle(opts)
-        return {
-            "id": f"alg-eq-{grade}-{idx}-{random.randint(100,999)}",
-            "topic": f"Grade {grade} · Pre-Algebra Equations",
-            "grade": grade,
-            "prompt": f"Solve for $x$: ${a}x + {b} = {c}$",
-            "options": opts,
-            "answer": str(x),
-            "hint": f"Subtract ${b}$ from both sides, then divide by ${a}$.",
-            "steps": [
-                f"${a}x = {c} - {b} = {c - b}$",
-                f"$x = \\frac{{{c - b}}}{{{a}}} = {x}$"
-            ]
-        }
-    elif rot == 1:
-        coeff = random.choice([-5, -4, -3, 3, 4, 5])
-        val = random.choice([-8, -6, -4, 4, 6, 8])
-        const = random.choice([-12, -10, 10, 15])
-        ans = coeff * val + const
-        const_str = f"+ {const}" if const >= 0 else f"- {abs(const)}"
-        opts = [str(ans)] + _random_distractors(ans, min_val=-60)
-        random.shuffle(opts)
-        return {
-            "id": f"alg-int-{grade}-{idx}-{random.randint(100,999)}",
-            "topic": f"Grade {grade} · Integer Expressions",
-            "grade": grade,
-            "prompt": f"Evaluate the expression ${coeff}x {const_str}$ when $x = {val}$.",
-            "options": opts,
-            "answer": str(ans),
-            "hint": f"Substitute $x = {val}$ into the expression and follow order of operations.",
-            "steps": [
-                f"${coeff}({val}) {const_str} = {coeff * val} {const_str} = {ans}$"
-            ]
-        }
-    else:
-        num1 = random.randint(2, 6)
-        den1 = random.randint(3, 8)
-        factor = random.randint(3, 7)
-        ans = num1 * factor
-        unknown_den = den1 * factor
+    choice = idx % 3
+    if choice == 0:
+        a = random.randint(4, 12)
+        b = random.randint(3, 9)
+        ans = a + b
         opts = [str(ans)] + _random_distractors(ans, min_val=1)
         random.shuffle(opts)
         return {
-            "id": f"alg-prop-{grade}-{idx}-{random.randint(100,999)}",
-            "topic": f"Grade {grade} · Ratios & Proportions",
-            "grade": grade,
-            "prompt": f"Solve the proportion for $y$: $\\frac{{{num1}}}{{{den1}}} = \\frac{{y}}{{{unknown_den}}}$",
+            "id": f"g1-add-{idx}-{random.randint(100,999)}",
+            "topic": "Grade 1 · Addition",
+            "grade": 1,
+            "prompt": f"Maya has ${a}$ red marbles and finds ${b}$ blue marbles. How many marbles does Maya have altogether?",
             "options": opts,
             "answer": str(ans),
-            "hint": "Cross-multiply or scale both sides by the same multiplier.",
-            "steps": [
-                f"The denominator was multiplied by $\\frac{{{unknown_den}}}{{{den1}}} = {factor}$.",
-                f"Multiply the numerator by ${factor}$: $y = {num1} \\times {factor} = {ans}$."
-            ]
+            "hint": f"Add ${a}$ and ${b}$ together.",
+            "steps": [f"${a} + {b} = {ans}$ marbles."]
         }
-
-
-def _q_upper_math(grade: int, idx: int, lower: str):
-    if "trig" in lower:
-        choices = [
-            ("What is $\\sin(30^\\circ)$?", "$\\frac{1}{2}$", ["$\\frac{1}{2}$", "$\\frac{\\sqrt{3}}{2}$", "$1$", "$0$"], "Recall the $30^\\circ\\text{-}60^\\circ\\text{-}90^\\circ$ triangle ratio.", ["In a $30^\\circ\\text{-}60^\\circ\\text{-}90^\\circ$ right triangle, the side opposite $30^\\circ$ is half the hypotenuse: $\\sin(30^\\circ) = \\frac{1}{2}$."]),
-            ("What is $\\cos(60^\\circ)$?", "$\\frac{1}{2}$", ["$\\frac{1}{2}$", "$\\frac{\\sqrt{2}}{2}$", "$\\frac{\\sqrt{3}}{2}$", "$0$"], "Use the cofunction identity $\\cos(60^\\circ) = \\sin(30^\\circ)$.", ["$\\cos(60^\\circ) = \\frac{1}{2}$."]),
-            ("What is $\\tan(45^\\circ)$?", "$1$", ["$1$", "$0$", "$\\sqrt{3}$", "$\\frac{1}{2}$"], "In a $45^\\circ\\text{-}45^\\circ\\text{-}90^\\circ$ triangle, opposite and adjacent legs are equal.", ["$\\tan(45^\\circ) = \\frac{\\text{opposite}}{\\text{adjacent}} = 1$."]),
-        ]
-        p, ans, opts, hint, steps = choices[idx % len(choices)]
+    elif choice == 1:
+        a = random.randint(11, 19)
+        b = random.randint(3, 8)
+        ans = a - b
+        opts = [str(ans)] + _random_distractors(ans, min_val=1)
         random.shuffle(opts)
         return {
-            "id": f"trig-{grade}-{idx}-{random.randint(100,999)}",
-            "topic": f"Grade {grade} · Trigonometry",
-            "grade": grade,
-            "prompt": p,
+            "id": f"g1-sub-{idx}-{random.randint(100,999)}",
+            "topic": "Grade 1 · Subtraction",
+            "grade": 1,
+            "prompt": f"There are ${a}$ birds sitting on a fence and ${b}$ fly away. How many birds are left?",
             "options": opts,
-            "answer": ans,
-            "hint": hint,
-            "steps": steps
-        }
-    elif "calc" in lower or "deriv" in lower or "integral" in lower:
-        n_pow = random.randint(2, 5)
-        coeff = random.randint(2, 6)
-        new_c = coeff * n_pow
-        new_p = n_pow - 1
-        ans = f"${new_c}x^{new_p}$" if new_p > 1 else f"${new_c}x$"
-        opts = [ans, f"${coeff}x^{new_p}$", f"${new_c}x^{n_pow}$", f"${coeff + n_pow}x^{new_p}$"]
-        random.shuffle(opts)
-        return {
-            "id": f"calc-{grade}-{idx}-{random.randint(100,999)}",
-            "topic": f"Grade {grade} · Calculus Derivatives",
-            "grade": grade,
-            "prompt": f"Find the derivative $\\frac{{d}}{{dx}}\\left({coeff}x^{n_pow}\\right)$.",
-            "options": opts,
-            "answer": ans,
-            "hint": "Apply the power rule: $\\frac{d}{dx}(ax^n) = a \\cdot n x^{n-1}$.",
-            "steps": [
-                f"Multiply the coefficient ${coeff}$ by the exponent ${n_pow}$ and reduce the power by $1$: ${coeff} \\cdot {n_pow}x^{{{n_pow}-1}} = {ans.strip('$')}$."
-            ]
+            "answer": str(ans),
+            "hint": f"Subtract ${b}$ from ${a}$.",
+            "steps": [f"${a} - {b} = {ans}$ birds."]
         }
     else:
-        return _q_pre_algebra(grade, idx)
+        a = random.randint(2, 5)
+        b = random.randint(2, 4)
+        ans = a * b
+        opts = [str(ans)] + _random_distractors(ans, min_val=1)
+        random.shuffle(opts)
+        return {
+            "id": f"g1-mul-{idx}-{random.randint(100,999)}",
+            "topic": "Grade 1 · Multiplication",
+            "grade": 1,
+            "prompt": f"There are ${a}$ baskets with ${b}$ apples in each basket. How many apples are there in total?",
+            "options": opts,
+            "answer": str(ans),
+            "hint": f"Multiply ${a}$ by ${b}$.",
+            "steps": [f"${a} \\times {b} = {ans}$ apples."]
+        }
+
+
+def _q_grade_2(idx: int):
+    choice = idx % 3
+    if choice == 0:
+        start = random.randint(32, 78)
+        sub = random.randint(12, 27)
+        ans = start - sub
+        opts = [str(ans)] + _random_distractors(ans, min_val=1)
+        random.shuffle(opts)
+        return {
+            "id": f"g2-sub-{idx}-{random.randint(100,999)}",
+            "topic": "Grade 2 · Subtraction",
+            "grade": 2,
+            "prompt": f"A library shelf had ${start}$ books in the morning. Students borrowed ${sub}$ books. How many books are on the shelf now?",
+            "options": opts,
+            "answer": str(ans),
+            "hint": f"Subtract ${sub}$ from ${start}$.",
+            "steps": [f"${start} - {sub} = {ans}$ books."]
+        }
+    elif choice == 1:
+        a = random.randint(15, 45)
+        b = random.randint(12, 35)
+        ans = a + b
+        opts = [str(ans)] + _random_distractors(ans, min_val=1)
+        random.shuffle(opts)
+        return {
+            "id": f"g2-add-{idx}-{random.randint(100,999)}",
+            "topic": "Grade 2 · Addition",
+            "grade": 2,
+            "prompt": f"Sam collected ${a}$ seashells on Saturday and ${b}$ seashells on Sunday. How many seashells did Sam collect in total?",
+            "options": opts,
+            "answer": str(ans),
+            "hint": f"Add ${a}$ and ${b}$.",
+            "steps": [f"${a} + {b} = {ans}$ seashells."]
+        }
+    else:
+        r = random.randint(2, 5)
+        c = random.randint(3, 8)
+        ans = r * c
+        opts = [str(ans)] + _random_distractors(ans, min_val=1)
+        random.shuffle(opts)
+        return {
+            "id": f"g2-mul-{idx}-{random.randint(100,999)}",
+            "topic": "Grade 2 · Multiplication",
+            "grade": 2,
+            "prompt": f"What is the product of ${r}$ and ${c}$?",
+            "options": opts,
+            "answer": str(ans),
+            "hint": f"Multiply ${r}$ by ${c}$.",
+            "steps": [f"${r} \\times {c} = {ans}$."]
+        }
+
+
+def _q_grade_3(idx: int):
+    bags = random.randint(4, 9)
+    per_bag = random.randint(4, 8)
+    extra = random.randint(2, 7)
+    ans = bags * per_bag + extra
+    opts = [str(ans)] + _random_distractors(ans, min_val=5)
+    random.shuffle(opts)
+    return {
+        "id": f"g3-mul-{idx}-{random.randint(100,999)}",
+        "topic": "Grade 3 · Multiplication & Addition",
+        "grade": 3,
+        "prompt": f"Leo packs ${bags}$ boxes with ${per_bag}$ apples in each box, and has ${extra}$ apples left over. How many apples does Leo have in total?",
+        "options": opts,
+        "answer": str(ans),
+        "hint": f"First multiply ${bags} \\times {per_bag}$, then add ${extra}$.",
+        "steps": [
+            f"Apples in boxes: ${bags} \\times {per_bag} = {bags * per_bag}$.",
+            f"Add leftover apples: ${bags * per_bag} + {extra} = {ans}$."
+        ]
+    }
+
+
+def _q_grade_4(idx: int):
+    length = random.randint(8, 16)
+    width = random.randint(4, 11)
+    ans = 2 * (length + width)
+    opts = [str(ans), str(length * width), str(length + width), str(ans + 4)]
+    random.shuffle(opts)
+    return {
+        "id": f"g4-perim-{idx}-{random.randint(100,999)}",
+        "topic": "Grade 4 · Area & Perimeter",
+        "grade": 4,
+        "prompt": f"A rectangular garden is ${length}\\text{{ m}}$ long and ${width}\\text{{ m}}$ wide. How many meters of fencing are needed to go all the way around its perimeter?",
+        "options": opts,
+        "answer": str(ans),
+        "hint": "Perimeter of a rectangle is $2 \\times (\\text{length} + \\text{width})$.",
+        "steps": [
+            f"Add length and width: ${length} + {width} = {length + width}\\text{{ m}}$.",
+            f"Double for all four sides: $2 \\times {length + width} = {ans}\\text{{ m}}$."
+        ]
+    }
+
+
+def _q_trigonometry(grade: int, idx: int):
+    return {
+        "id": f"trig-elev-{grade}-{idx}-{random.randint(100,999)}",
+        "topic": f"Grade {grade} · Trigonometry Word Problem",
+        "grade": grade,
+        "prompt": "A surveyor stands $50\\text{ m}$ away from the base of a tower. Using a clinometer held $1.8\\text{ m}$ above the ground, she measures the angle of elevation to the top of the tower as $45^\\circ$. What is the total height of the tower?",
+        "options": ["$51.8\\text{ m}$", "$50\\text{ m}$", "$48.2\\text{ m}$", "$101.8\\text{ m}$"],
+        "answer": "$51.8\\text{ m}$",
+        "hint": "Use $\\tan(45^\\circ) = 1$ for the height above eye level, then add the eye height.",
+        "steps": ["Height above eye level is $50 \\times 1 = 50\\text{ m}$. Adding $1.8\\text{ m}$ gives $51.8\\text{ m}$."]
+    }
+
+
+def _q_calculus(grade: int, idx: int):
+    return {
+        "id": f"calc-int-{grade}-{idx}-{random.randint(100,999)}",
+        "topic": f"Grade {grade} · Definite Integrals",
+        "grade": grade,
+        "prompt": "Evaluate the definite integral $\\int_0^3 (3x^2 + 4x)\\,dx$.",
+        "options": ["$45$", "$36$", "$27$", "$54$"],
+        "answer": "$45$",
+        "hint": "Antiderivative of $3x^2 + 4x$ is $x^3 + 2x^2$.",
+        "steps": ["Evaluate $[x^3 + 2x^2]_0^3 = (27 + 18) - 0 = 45$."]
+    }
+
+
+def _q_algebra(grade: int, idx: int):
+    return {
+        "id": f"alg-sys-{grade}-{idx}-{random.randint(100,999)}",
+        "topic": f"Grade {grade} · Systems Word Problem",
+        "grade": grade,
+        "prompt": "A school play sold $40$ tickets in total. Adult tickets cost $\$10$ each and student tickets cost $\$5$ each. If total sales were $\$310$, how many adult tickets were sold?",
+        "options": ["$22$", "$18$", "$20$", "$25$"],
+        "answer": "$22$",
+        "hint": "Set up a system of equations for tickets and total revenue.",
+        "steps": ["$10a + 5(40 - a) = 310 \\implies 5a + 200 = 310 \\implies 5a = 110 \\implies a = 22$."]
+    }
 
 
 def generate_questions(user_prompt: str, count: int, grade: int):
@@ -247,6 +408,12 @@ def generate_questions(user_prompt: str, count: int, grade: int):
     cleaned = (user_prompt or "").strip()
     lower = cleaned.lower()
 
+    # 1. Try Gemini AI first (with multi-topic and count instructions)
+    ai_questions, ai_topic = try_generate_with_gemini(cleaned or f"Grade {grade} math", count, grade)
+    if ai_questions:
+        return ai_questions[:count], ai_topic, "gemini"
+
+    # 2. Curriculum Fallback
     questions = []
     for i in range(count):
         if grade == 1:
@@ -256,19 +423,21 @@ def generate_questions(user_prompt: str, count: int, grade: int):
         elif grade == 3:
             q = _q_grade_3(i)
         elif grade == 4:
-            q = _q_grade_4_5(grade, i)
-        elif grade == 5:
-            q = _q_grade_4_5(grade, i)
-        elif grade in (6, 7, 8):
-            q = _q_pre_algebra(grade, i)
+            q = _q_grade_4(i)
         else:
-            q = _q_upper_math(grade, i, lower)
+            if "trig" in lower:
+                q = _q_trigonometry(grade, i)
+            elif "calc" in lower:
+                q = _q_calculus(grade, i)
+            else:
+                q = _q_algebra(grade, i)
 
         q["number"] = i + 1
+        q["grade"] = grade
         questions.append(q)
 
-    topic_label = f"Grade {grade} · {cleaned[:34]}" if cleaned else f"Grade {grade} Math Sprint"
-    return questions, topic_label, "grade-strict-engine"
+    topic_label = f"Grade {grade} · {cleaned[:36]}" if cleaned else f"Grade {grade} MathSprint"
+    return questions[:count], topic_label, "curriculum-engine"
 
 
 @app.route("/")
@@ -290,8 +459,13 @@ def api_generate():
             "prompt": prompt
         }), 400
 
-    count = int(data.get("count", 5))
-    count = max(1, min(20, count))
+    # User chooses exact count freely (no rigid limits)
+    try:
+        count = int(data.get("count", 5))
+    except (TypeError, ValueError):
+        count = 5
+    count = max(1, min(50, count))
+
     timed = bool(data.get("timed", True))
     minutes = int(data.get("minutes", 15))
     minutes = max(1, min(120, minutes))

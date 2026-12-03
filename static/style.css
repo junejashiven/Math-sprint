@@ -154,7 +154,7 @@ textarea, select, input[type="number"] {
 }
 
 input[type="number"] {
-  width: 76px;
+  width: 100%;
 }
 
 .controls-grid {

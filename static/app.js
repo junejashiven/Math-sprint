@@ -111,7 +111,7 @@ function renderQuestion() {
 async function fetchSprintPayload() {
   const prompt = document.getElementById('promptInput').value;
   const grade = parseInt(document.getElementById('gradeSelect').value, 10);
-  const count = parseInt(document.getElementById('countSelect').value, 10);
+  const count = parseInt(document.getElementById('countInput').value, 10) || 5;
   const timed = document.getElementById('timedToggle').checked;
   const minutes = parseInt(document.getElementById('minutesInput').value, 10) || 15;
 
