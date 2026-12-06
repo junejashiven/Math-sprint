@@ -48,3 +48,4 @@ streamlit run app.py
 - ★★★ → ≤ ~40
 - Fun Ones → only + and −, target always ≤ 15
 - Click number → operation → second number → result appears in the second number’s slot
+"# MathSprint" 
